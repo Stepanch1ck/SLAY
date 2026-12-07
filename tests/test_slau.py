@@ -62,7 +62,7 @@ class TestSLAE(unittest.TestCase):
         self.assertEqual(len(res.C_star), 15)
         self.assertEqual(len(res.C_n), 15)
         self.assertEqual(len(res.A_n), 15)
-        self.assertLess(res.condition_number, 1e3)  # Хорошо обусловлена
+        self.assertLess(res.condition_number, 1e3)
 
     def test_boundary_condition_uy_zero(self):
         """Проверка тождественного обращения в ноль нормального перемещения uy_tot(x, 0)."""
@@ -73,7 +73,6 @@ class TestSLAE(unittest.TestCase):
         fields = ElasticFields(params, res.A_n, res.C_n)
         b_res = fields.verify_boundary_conditions(num_points=100)
 
-        # uy_tot должно быть равно 0 с точностью до машинной погрешности (< 1e-12)
         self.assertLess(b_res.uy_tot_max, 1e-12)
 
     def test_single_element_rhs_mode(self):
@@ -96,8 +95,87 @@ class TestSLAE(unittest.TestCase):
         res = solver.solve()
 
         energy = EnergyFlux(params, res.A_n, res.C_n).calculate()
-        self.assertLess(energy.P_incident, 0.0)  # Падающая волна идет вниз
-        self.assertGreaterEqual(energy.P_diffracted_total, 0.0)  # Дифрагированная волна уходит вверх
+        self.assertLess(energy.P_incident, 0.0)
+        self.assertGreaterEqual(energy.P_diffracted_total, 0.0)
+
+    def test_theorem_3_1_full_rigid_contact(self):
+        """Теорема 3.1 (полный жесткий контакт): An = Cn = 0 при n != s и точные As, Cs."""
+        params = ProblemParameters(
+            defect_a=0.0,
+            defect_b=0.0,
+            s=0,
+            Bs=1.5 + 0.2j,
+            Ds=0.8 - 0.5j,
+            N=7,
+        )
+        res = SLAESolver(params).solve()
+
+        Ls = params.L_n(params.s)
+        b1s = beta_jn(params.k1, Ls)
+        b2s = beta_jn(params.k2, Ls)
+        denom = Ls**2 + b1s * b2s
+        Cs_expected = (2.0 * params.Bs * Ls * b1s + params.Ds * (Ls**2 - b1s * b2s)) / denom
+        As_expected = (params.Bs * (Ls**2 - b1s * b2s) - 2.0 * params.Ds * Ls * b2s) / denom
+
+        for idx, n in enumerate(res.n_indices):
+            if n == params.s:
+                self.assertAlmostEqual(abs(res.C_n[idx] - Cs_expected), 0.0, places=12)
+                self.assertAlmostEqual(abs(res.A_n[idx] - As_expected), 0.0, places=12)
+            else:
+                self.assertAlmostEqual(abs(res.C_n[idx]), 0.0, places=12)
+                self.assertAlmostEqual(abs(res.A_n[idx]), 0.0, places=12)
+
+        b_res = ElasticFields(params, res.A_n, res.C_n).verify_boundary_conditions(num_points=100)
+        self.assertLess(b_res.uy_tot_max, 1e-12)
+        self.assertLess(b_res.ux_rigid_max, 1e-12)
+
+        energy = EnergyFlux(params, res.A_n, res.C_n).calculate()
+        self.assertAlmostEqual(energy.energy_balance_ratio, 1.0, places=12)
+
+    def test_theorem_3_1_full_frictionless_slip(self):
+        """Теорема 3.1 (полное скольжение без трения): An = Cn = 0 при n != s, Cs = Ds, As = -Bs."""
+        l_per = 2.0 * np.pi
+        params = ProblemParameters(
+            l_period=l_per,
+            defect_a=0.0,
+            defect_b=l_per,
+            s=0,
+            Bs=1.5 + 0.2j,
+            Ds=0.8 - 0.5j,
+            N=7,
+        )
+        res = SLAESolver(params).solve()
+
+        for idx, n in enumerate(res.n_indices):
+            if n == params.s:
+                self.assertAlmostEqual(abs(res.C_n[idx] - params.Ds), 0.0, places=12)
+                self.assertAlmostEqual(abs(res.A_n[idx] + params.Bs), 0.0, places=12)
+            else:
+                self.assertAlmostEqual(abs(res.C_n[idx]), 0.0, places=12)
+                self.assertAlmostEqual(abs(res.A_n[idx]), 0.0, places=12)
+
+        b_res = ElasticFields(params, res.A_n, res.C_n).verify_boundary_conditions(num_points=100)
+        self.assertLess(b_res.uy_tot_max, 1e-12)
+        self.assertLess(b_res.tau_defect_max, 1e-8)
+
+        energy = EnergyFlux(params, res.A_n, res.C_n).calculate()
+        self.assertAlmostEqual(energy.energy_balance_ratio, 1.0, places=12)
+
+    def test_energy_conservation_and_defect_tau(self):
+        """Проверка закона сохранения энергии и зануления tau внутри дефекта при N=25."""
+        params = ProblemParameters(N=25)
+        res = SLAESolver(params).solve()
+
+        energy = EnergyFlux(params, res.A_n, res.C_n).calculate()
+        self.assertAlmostEqual(energy.energy_balance_ratio, 1.0, delta=0.05)
+
+        fields = ElasticFields(params, res.A_n, res.C_n)
+        x_def = np.linspace(0.35 * params.defect_b, 0.65 * params.defect_b, 50)
+        x_con = np.linspace(params.defect_b + 0.5, params.l_period - 0.5, 50)
+        tau_def_mid = float(np.mean(np.abs(fields.total_fields(x_def, np.zeros_like(x_def)).tau)))
+        tau_con_mid = float(np.mean(np.abs(fields.total_fields(x_con, np.zeros_like(x_con)).tau)))
+
+        self.assertLess(tau_def_mid, 0.35 * tau_con_mid)
 
 
 if __name__ == "__main__":

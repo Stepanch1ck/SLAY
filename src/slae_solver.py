@@ -110,27 +110,25 @@ class SLAESolver:
         n_vals = np.arange(-N, N + 1)
         m_vals = np.arange(-M, M + 1)
 
-        # Вычисляем вспомогательные величины для гармоники s
+        # Вспомогательные величины для гармоники s
         Ls = p.L_n(p.s)
         b1s = beta_jn(p.k1, Ls)
         b2s = beta_jn(p.k2, Ls)
         denom_s = Ls**2 + b1s * b2s
 
-        # D_tilde_s (формула на стр. 16/27)
-        D_tilde_s = 2.0 * Ls * (p.Bs * b1s + p.Ds) / denom_s
-
-        # Сдвиг для обратного пересчета C_s (формула на стр. 16/27):
+        # Сдвиг для обратного пересчета C_s:
         # C_s = C_tilde_s + (2*Bs*Ls*b1s + Ds*(Ls^2 - b1s*b2s)) / (Ls^2 + b1s*b2s)
         shift_s = (2.0 * p.Bs * Ls * b1s + p.Ds * (Ls**2 - b1s * b2s)) / denom_s
+
+        # D_tilde_s = D_s - shift_s = 2*b1s*(Ds*b2s - Bs*Ls) / (Ls^2 + b1s*b2s)
+        # Следует из условия tau_tot(x, 0) = 0 на дефекте M
+        D_tilde_s = 2.0 * b1s * (p.Ds * b2s - p.Bs * Ls) / denom_s
 
         # Предварительный расчет гамма_n и гамма_m
         gamma_n_vals = gamma_n(p, n_vals)
         gamma_m_vals = gamma_n(p, m_vals)
 
         # Предварительный расчет интегралов I_k и J_k
-        # Разности (n - m) лежат в диапазоне [-N - M, N + M]
-        # Разности (m - k) лежат в диапазоне [-M - N, M + N]
-        # Разности (s - k) лежат в диапазоне [s - N, s + N]
         max_diff = N + M + abs(p.s) + 5
         diff_array = np.arange(-max_diff, max_diff + 1)
         I_dict, J_dict = calculate_integrals_I_J(diff_array, p.l_period, p.defect_a, p.defect_b)
@@ -140,7 +138,6 @@ class SLAESolver:
         b = np.zeros(dim, dtype=complex)
 
         for row_idx, k in enumerate(n_vals):
-            # Вектор правой части:
             if p.rhs_mode == "single_element":
                 # Вектор справа отличен от нуля только в элементе с индексом s
                 if k == p.s:
@@ -172,10 +169,7 @@ class SLAESolver:
         p = self.params
         A, b, _, _, D_tilde_s, shift_s = self.build_matrix_and_rhs()
 
-        # Число обусловленности
         cond_A = float(np.linalg.cond(A))
-
-        # Решение СЛАУ методом линейной алгебры (Gauss / LU-факторизация)
         C_star = np.linalg.solve(A, b)
 
         # Обратный пересчет в C_n:

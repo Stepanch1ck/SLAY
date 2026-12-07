@@ -59,16 +59,9 @@ class ElasticFields:
         exp_y1 = np.exp(-1j * b1s * Y)
         exp_y2 = np.exp(-1j * b2s * Y)
 
-        # Перемещения:
-        # ux0 = (-Bs * Ls * exp(-i beta1s y) + Ds * beta2s * exp(-i beta2s y)) * exp(i Ls x)
-        # uy0 = ( Bs * beta1s * exp(-i beta1s y) + Ds * Ls * exp(-i beta2s y)) * exp(i Ls x)
         ux = (-p.Bs * Ls * exp_y1 + p.Ds * b2s * exp_y2) * phase_x
         uy = (p.Bs * b1s * exp_y1 + p.Ds * Ls * exp_y2) * phase_x
 
-        # Напряжения:
-        # sigma_x = i * [ -Bs * (lambda k1^2 + 2 mu Ls^2) e^(-i beta1s y) + 2 Ds mu beta2s Ls e^(-i beta2s y) ] e^(i Ls x)
-        # sigma_y = i * [ -Bs * (rho omega^2 - 2 mu Ls^2) e^(-i beta1s y) - 2 Ds mu beta2s Ls e^(-i beta2s y) ] e^(i Ls x)
-        # tau = i * [ 2 Bs mu Ls beta1s e^(-i beta1s y) - Ds * (rho omega^2 - 2 mu Ls^2) e^(-i beta2s y) ] e^(i Ls x)
         lam_k1 = p.lambda_param * p.k1**2 + 2.0 * p.mu * Ls**2
         rho_om = p.rho * p.omega**2 - 2.0 * p.mu * Ls**2
 
@@ -101,14 +94,9 @@ class ElasticFields:
             exp_y1 = np.exp(1j * b1n * Y)
             exp_y2 = np.exp(1j * b2n * Y)
 
-            # ux = [An * Ln * e^(i beta1n y) + Cn * beta2n * e^(i beta2n y)] * e^(i Ln x)
-            # uy = [An * beta1n * e^(i beta1n y) - Cn * Ln * e^(i beta2n y)] * e^(i Ln x)
             ux += (An * Ln * exp_y1 + Cn * b2n * exp_y2) * phase_x
             uy += (An * b1n * exp_y1 - Cn * Ln * exp_y2) * phase_x
 
-            # sigma_x = i * [ An * (lambda k1^2 + 2 mu Ln^2) e^(i beta1n y) + 2 Cn mu beta2n Ln e^(i beta2n y) ] * e^(i Ln x)
-            # sigma_y = i * [ An * (rho omega^2 - 2 mu Ln^2) e^(i beta1n y) - 2 Cn mu beta2n Ln e^(i beta2n y) ] * e^(i Ln x)
-            # tau = i * [ 2 An mu Ln beta1n e^(i beta1n y) + Cn * (rho omega^2 - 2 mu Ln^2) e^(i beta2n y) ] * e^(i Ln x)
             lam_k1 = p.lambda_param * p.k1**2 + 2.0 * p.mu * Ln**2
             rho_om = p.rho * p.omega**2 - 2.0 * p.mu * Ln**2
 
@@ -143,9 +131,9 @@ class ElasticFields:
 
         tot = self.total_fields(x, y)
 
-        # Маски для дефекта M и контакта N
+        # Строгие внутренние маски без угловых особых точек a и b
         mask_M = (x > p.defect_a) & (x < p.defect_b)
-        mask_N = (x >= p.defect_b) | (x <= p.defect_a)
+        mask_N = (x < p.defect_a) | (x > p.defect_b)
 
         uy_tot_abs = np.abs(tot.uy)
         ux_rigid_abs = np.abs(tot.ux[mask_N]) if np.any(mask_N) else np.array([0.0])
